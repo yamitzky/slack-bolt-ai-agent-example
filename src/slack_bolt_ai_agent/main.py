@@ -10,8 +10,10 @@ from slack_bolt.async_app import (
     AsyncAck,
     AsyncApp,
     AsyncAssistant,
+    AsyncGetThreadContext,
     AsyncSay,
     AsyncSetStatus,
+    AsyncSetSuggestedPrompts,
     AsyncSetTitle,
 )
 from slack_sdk.web.async_client import AsyncWebClient
@@ -43,33 +45,91 @@ assistant = AsyncAssistant()
 
 
 @assistant.thread_started
-async def start_thread(say: AsyncSay):
-    await say(
-        text=":wave: 今日はどうされましたか？",
-        blocks=[
-            {
-                "type": "section",
-                "text": {
-                    "type": "mrkdwn",
-                    "text": ":wave: 今日はどうされましたか？",
-                },
-            },
-            {
-                "type": "actions",
-                "elements": [
-                    {
-                        "type": "button",
-                        "action_id": "assistant-generate-random-numbers",
-                        "text": {
-                            "type": "plain_text",
-                            "text": "乱数を生成する",
-                        },
-                        "value": "1",
-                    },
-                ],
-            },
+async def start_thread(say: AsyncSay, set_suggested_prompts: AsyncSetSuggestedPrompts):
+    await say(":wave: Hi, how can I help you today?")
+    await set_suggested_prompts(
+        title="New chat",
+        prompts=[
+            "What does SLACK stand for?",
+            "When Slack was released?",
+            "なぞなぞ",
+            "こんにちは",
         ],
     )
+
+    # await say(
+    #     text=":wave: 今日はどうされましたか？",
+    #     blocks=[
+    #         {
+    #             "type": "section",
+    #             "text": {
+    #                 "type": "mrkdwn",
+    #                 "text": ":wave: 今日はどうされましたか？",
+    #             },
+    #         },
+    #         {
+    #             "type": "actions",
+    #             "elements": [
+    #                 {
+    #                     "type": "button",
+    #                     "action_id": "assistant-generate-random-numbers",
+    #                     "text": {
+    #                         "type": "plain_text",
+    #                         "text": "乱数を生成する",
+    #                     },
+    #                     "value": "1",
+    #                 },
+    #                 {
+    #                     "type": "button",
+    #                     "action_id": "assistant-nazonazo",
+    #                     "text": {
+    #                         "type": "plain_text",
+    #                         "text": "なぞなぞ",
+    #                     },
+    #                     "value": "1",
+    #                 },
+    #                 {
+    #                     "type": "button",
+    #                     "action_id": "assistant-ai-talk",
+    #                     "text": {
+    #                         "type": "plain_text",
+    #                         "text": "AIとお話",
+    #                     },
+    #                     "value": "1",
+    #                 },
+    #             ],
+    #         },
+    #     ],
+    # )
+
+
+@app.action("assistant-nazonazo")
+async def assistant_nazonazo(
+    ack: AsyncAck,
+    body: dict,
+    set_status: AsyncSetStatus,
+    say: AsyncSay,
+    payload: dict,
+    client: AsyncWebClient,
+    logger: logging.Logger,
+):
+    await ack()
+    # await set_status("ランダムな数字のリストを生成しています...")
+    logger.debug(payload)
+    logger.debug(body)
+    await client.chat_postMessage(
+        channel=body["container"]["channel_id"],
+        thread_ts=body["container"]["thread_ts"],
+        text="なぞなぞですね。少々お待ちください！",
+        metadata={
+            # "event_type": "assistant-generate-random-numbers",
+            # "event_payload": {"num": int(num)},
+        },
+    )
+    await asyncio.sleep(1)
+    # num = payload["metadata"]["event_payload"]["num"]
+    # while len(nums) < num:
+    #     nums.add(str(random.randint(1, 100)))
 
 
 @app.action("assistant-generate-random-numbers")
@@ -176,9 +236,12 @@ async def find_help_pages(
     set_title: AsyncSetTitle,
     set_status: AsyncSetStatus,
     say: AsyncSay,
+    get_thread_context: AsyncGetThreadContext,
 ):
+    logger.debug(payload)
+    logger.debug(await get_thread_context())
     try:
-        await set_title(payload["text"])
+        await set_title("ヘルプだよん")
         await set_status("ヘルプページを検索中...")
         await asyncio.sleep(0.5)
         await say(
