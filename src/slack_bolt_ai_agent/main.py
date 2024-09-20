@@ -2,9 +2,12 @@
 import asyncio
 import logging
 import os
+from io import BytesIO
 
 import google.generativeai as genai
+import httpx
 from dotenv import load_dotenv
+from PIL import Image
 from slack_bolt.async_app import (
     AsyncApp,
     AsyncAssistant,
@@ -15,7 +18,7 @@ from slack_bolt.async_app import (
 )
 from slack_sdk.web.async_client import AsyncWebClient
 
-logging.basicConfig(level=logging.DEBUG)
+# logging.basicConfig(level=logging.DEBUG)
 load_dotenv()
 
 if port := os.environ.get("PORT"):
@@ -49,13 +52,13 @@ assistant = AsyncAssistant()
 
 @assistant.thread_started
 async def start_thread(say: AsyncSay, set_suggested_prompts: AsyncSetSuggestedPrompts):
-    await say(text=":wave: 今日はどうされましたか？")
-    await set_suggested_prompts(
-        prompts=[
-            "こんにちは",
-            # 最大４つまで指定できる
-        ]
-    )
+    await say(text=":wave: 私は、画像解析ボットです。画像を送ってください。")
+    # await set_suggested_prompts(
+    #     prompts=[
+    #         "こんにちは",
+    #         # 最大４つまで指定できる
+    #     ]
+    # )
 
 
 # キーワードに引っ掛けて処理できる
@@ -88,26 +91,9 @@ async def respond_to_user_messages(
     try:
         await set_status("入力中...")
         if GEMINI_API_KEY:
-            # SlackのAPIで過去のの会話履歴を取ってくる
-            replies = await client.conversations_replies(
-                channel=payload["channel"], ts=payload["thread_ts"]
-            )
-            history = []
-            for message in replies["messages"]:
-                if message.get("subtype") == "assistant_app_thread":
-                    # 会話の開始は取り除く
-                    continue
-                is_bot = bool(message.get("bot_id"))
-                if text := message.get("text"):
-                    history.append(
-                        {"role": "model" if is_bot else "user", "parts": text}
-                    )
-            history = history[1:-1]  # 最初と最後のメッセージは抜く
-
             model = genai.GenerativeModel(
-                "gemini-1.5-flash",
+                "gemini-1.5-pro",
                 system_instruction=(
-                    "Slackのbotとして、ユーザーの問い合わせに対してサポートをしてください。\n"
                     "出力にはMarkdown形式を使ってはいけません。\n"
                     "リストは - の記号から始めてください。\n"
                     "リンクは <http://www.example.com|This message *is* a link>　のような形式です。\n"
@@ -116,9 +102,24 @@ async def respond_to_user_messages(
                     "それ以外の記号に装飾は絶対に使ってはいけません。"
                 ),
             )
-            chat = model.start_chat(history=history)
-            response = await chat.send_message_async(payload["text"])
-            await say(response.text)
+
+            # ユーザーから受け取った画像を解析する
+            if files := payload.get("files", []):
+                file_url = files[0]["url_private"]
+                async with httpx.AsyncClient() as web:
+                    image_resp = await web.get(
+                        file_url, headers={"Authorization": f"Bearer {SLACK_BOT_TOKEN}"}
+                    )
+                    image = Image.open(BytesIO(image_resp.content))
+                    response = model.generate_content(
+                        [
+                            image,
+                            "画像を解析して、「画像の中に映っているもの」「写真が撮影された場所」「画像が生成AIによって作られたものであるか」を推定し、教えてください",
+                        ]
+                    )
+                    await say(response.text)
+            else:
+                await say("画像を添付してください")
         else:
             await say(
                 "すみません、コメントの意味がわかりませんでした。別の言い方で教えてください。(ヒント：GEMINI_API_KEYを設定してください)"
