@@ -12,6 +12,8 @@ aiohttp = "^3.10.5"
 python-dotenv = "^1.0.1"
 
 google-generativeai = "^0.8.1"
+instructor = "^1.4.3"
+pydantic = "^2.9.2"
 [tool.poetry.group.dev.dependencies]
 ruff = "^0.6.5"
 pyright = "^1.1.381"

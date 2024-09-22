@@ -1,10 +1,14 @@
 # slack-boltのexampleコードを参考にしている: https://github.com/seratch/bolt-python/blob/assistant-apps/examples/assistants/async_interaction_app.py
 import asyncio
+import datetime
 import logging
 import os
+from typing import Literal
 
 import google.generativeai as genai
+import instructor
 from dotenv import load_dotenv
+from pydantic import BaseModel
 from slack_bolt.async_app import (
     AsyncApp,
     AsyncAssistant,
@@ -14,6 +18,14 @@ from slack_bolt.async_app import (
     AsyncSetTitle,
 )
 from slack_sdk.web.async_client import AsyncWebClient
+
+
+class Reservation(BaseModel):
+    purpose: Literal["面接", "MTG", "その他"]
+    department: Literal["FASTALERT", "NewsDigest", "その他"]
+    credit: float
+    date: datetime.datetime
+
 
 logging.basicConfig(level=logging.DEBUG)
 load_dotenv()
@@ -88,37 +100,29 @@ async def respond_to_user_messages(
     try:
         await set_status("入力中...")
         if GEMINI_API_KEY:
-            # SlackのAPIで過去のの会話履歴を取ってくる
-            replies = await client.conversations_replies(
-                channel=payload["channel"], ts=payload["thread_ts"]
-            )
-            history = []
-            for message in replies["messages"]:
-                if message.get("subtype") == "assistant_app_thread":
-                    # 会話の開始は取り除く
-                    continue
-                is_bot = bool(message.get("bot_id"))
-                if text := message.get("text"):
-                    history.append(
-                        {"role": "model" if is_bot else "user", "parts": text}
-                    )
-            history = history[1:-1]  # 最初と最後のメッセージは抜く
-
-            model = genai.GenerativeModel(
-                "gemini-1.5-flash",
-                system_instruction=(
-                    "Slackのbotとして、ユーザーの問い合わせに対してサポートをしてください。\n"
-                    "出力にはMarkdown形式を使ってはいけません。\n"
-                    "リストは - の記号から始めてください。\n"
-                    "リンクは <http://www.example.com|This message *is* a link>　のような形式です。\n"
-                    "強調表示は *bold* のように囲ってください。決して二重の ** で囲ってはいけません。\n"
-                    "コードブロックは ``` で囲ってください。 ```python のような言語指定ブロックは使えません。\n"
-                    "それ以外の記号に装飾は絶対に使ってはいけません。"
+            model = instructor.from_gemini(
+                client=genai.GenerativeModel(
+                    model_name="models/gemini-1.5-pro-latest",
                 ),
+                mode=instructor.Mode.GEMINI_JSON,
             )
-            chat = model.start_chat(history=history)
-            response = await chat.send_message_async(payload["text"])
-            await say(response.text)
+            resp = model.messages.create(
+                messages=[
+                    {
+                        "role": "system",
+                        "content": f"ユーザーから会議室の予約に必要な情報を受け取ってください。現在時刻は、{datetime.datetime.now()} です。",
+                    },
+                    {
+                        "role": "user",
+                        "content": payload["text"],
+                    },
+                ],
+                response_model=Reservation,
+            )
+            assert isinstance(resp, Reservation)
+            await say(
+                f"日時は {resp.date}、消費クレジットは {resp.credit}、{resp.department}での{resp.purpose}のために利用、であってますね？"
+            )
         else:
             await say(
                 "すみません、コメントの意味がわかりませんでした。別の言い方で教えてください。(ヒント：GEMINI_API_KEYを設定してください)"
