@@ -2,10 +2,13 @@
 import asyncio
 import logging
 import os
+from io import BytesIO
 
+import httpx
 import litellm
 from dotenv import load_dotenv
 from litellm import completion
+from PIL import Image
 from slack_bolt.async_app import (
     AsyncApp,
     AsyncAssistant,
@@ -31,12 +34,13 @@ if not (SLACK_AGENT_MODEL_NAME := os.environ.get("SLACK_AGENT_MODEL_NAME")):
     logging.warning('"SLACK_AGENT_MODEL_NAME" environment variable is not set')
 DEFAULT_SYSTEM_INSTRUCTION = (
     "Slackのbotとして、ユーザーの問い合わせに対してサポートをしてください。\n"
-    "絶対に出力にはMarkdown形式を使ってはいけません。\n"
     "リストを出力するときは - の記号から始めてください。\n"
-    "リンクは <http://www.example.com|This message *is* a link> 形式で出力してください。\n"
-    "強調表示は *bold* のように囲ってください。絶対に二重の ** で囲ってはいけません。\n"
-    "コードブロックは ``` で囲ってください。 ```python のような言語指定ブロックは絶対に使ってはいけません。\n"
-    "絵文字を使うことができます。\n"
+    "行を * の記号から始めてはいけません。\n"
+    "リンクは <http://www.example.com|This message is a link> 形式で出力してください。\n"
+    "強調表示は *bold* のように囲ってください。\n"
+    "連続する ** を使って装飾することは許されていません。"
+    "コードブロックは ``` で囲ってください。 ```python のように、``` の後に言語を指定してはいけません。\n"
+    "絵文字を使うことができますが、 : で囲うのではなく、直接出力してください。\n"
     "それ以外の装飾用記号は絶対に使ってはいけません。"
 )
 SYSTEM_INSTRUCTION = os.environ.get("SYSTEM_INSTRUCTION", DEFAULT_SYSTEM_INSTRUCTION)
@@ -105,12 +109,22 @@ async def respond_to_user_messages(
             replies = await client.conversations_replies(
                 channel=payload["channel"], ts=payload["thread_ts"]
             )
-            messages = [{"role": "system", "content": SYSTEM_INSTRUCTION}]
+            messages = []
             for message in replies["messages"]:
                 if message.get("subtype") == "assistant_app_thread":
                     # 履歴の最初は取り除く
                     continue
                 is_bot = bool(message.get("bot_id"))
+                print(message)
+                if files := payload.get("files", []):
+                    for file in files:
+                        file_url = file["url_private"]
+                        async with httpx.AsyncClient() as web:
+                            image_resp = await web.get(
+                                file_url,
+                                headers={"Authorization": f"Bearer {SLACK_BOT_TOKEN}"},
+                            )
+                            image = Image.open(BytesIO(image_resp.content))
                 if text := message.get("text"):
                     messages.append(
                         {"role": "assistant" if is_bot else "user", "content": text}
@@ -118,6 +132,8 @@ async def respond_to_user_messages(
             # 最初のメッセージはボットが言った挨拶メッセージなので取り除く
             if len(messages) and messages[0]["role"] == "assistant":
                 messages = messages[1:]
+
+            messages = [{"role": "system", "content": SYSTEM_INSTRUCTION}] + messages
 
             chunks = completion(
                 model=SLACK_AGENT_MODEL_NAME,
@@ -133,7 +149,7 @@ async def respond_to_user_messages(
     except Exception as e:
         logger.exception(f"Failed to respond to an inquiry: {e}")
         await say(
-            f":warning: すみません、リクエストの処理中にエラーが発生しました (エラー: {e})"
+            f":warning: すみません、リクエストの処理中にエラーが発生しました\n\n```{e}```)"
         )
 
 
