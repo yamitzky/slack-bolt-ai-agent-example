@@ -3,6 +3,10 @@
 This repository demonstrates how to create a third-party AI agent for Slack
 using the new "Agents & Assistants" feature and the Bolt for Python library.
 
+This project heavily references the official Slack bolt example:
+([https://github.com/slack-samples/bolt-python-assistant-template](https://github.com/slack-samples/bolt-python-assistant-template))
+((c) 2023 Slack Technologies, LLC / MIT License)
+
 ## Features
 
 - Integrates with Slack's new AI agent UI

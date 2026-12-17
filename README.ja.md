@@ -3,6 +3,10 @@
 新しい「Agents & Assistants」機能と Bolt for Python ライブラリを使用して、Slack
 のサードパーティ AI エージェントを作成するサンプルプロジェクトです。
 
+ソースコードは
+[Slack bolt の公式 example](https://github.com/slack-samples/bolt-python-assistant-template)
+((c) 2023 Slack Technologies, LLC / MIT License) をかなり参考にしています。
+
 解説記事：https://tech.jxpress.net/entry/slack-agents-assistants
 
 ## 機能
